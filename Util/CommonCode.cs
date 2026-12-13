@@ -459,30 +459,46 @@ namespace GeekDesk.Util
 
 
         /// <summary>
+        /// 获取鼠标相对于窗口左上角的 DIP 坐标（即使窗口处于 Collapsed 也能安全换算）
+        /// </summary>
+        public static bool TryGetMousePositionInWindow(Window window, out Point mouse)
+        {
+            mouse = default;
+            if (window == null) return false;
+
+            Point screenPos = MouseUtil.GetMousePosition();
+            try
+            {
+                if (window.IsLoaded && PresentationSource.FromVisual(window) != null)
+                {
+                    mouse = window.PointFromScreen(screenPos);
+                    return true;
+                }
+            }
+            catch (Exception) { }
+
+            if (double.IsNaN(window.Left) || double.IsNaN(window.Top)) return false;
+
+            ShowWindowFollowMouse.GetDipScale(window, out double scaleX, out double scaleY);
+            mouse = new Point(screenPos.X * scaleX - window.Left, screenPos.Y * scaleY - window.Top);
+            return true;
+        }
+
+        /// <summary>
         /// 判断鼠标是否在窗口内
         /// </summary>
         /// <param name="window"></param>
         /// <returns></returns>
         public static bool MouseInWindow(Window window)
         {
-            double windowHeight = window.Height;
-            double windowWidth = window.Width;
+            if (!TryGetMousePositionInWindow(window, out Point mouse)) return false;
 
-            double windowTop = window.Top;
-            double windowLeft = window.Left;
+            double width = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+            double height = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+            if (double.IsNaN(width) || double.IsNaN(height)) return false;
 
-            //获取鼠标位置
-            System.Windows.Point p = MouseUtil.GetMousePosition();
-            double mouseX = p.X;
-            double mouseY = p.Y;
-
-            //鼠标不在窗口上
-            if (mouseX < windowLeft || mouseX > windowLeft + windowWidth
-                || mouseY < windowTop || mouseY > windowTop + windowHeight)
-            {
-                return false;
-            }
-            return true;
+            return mouse.X >= 0 && mouse.X <= width
+                && mouse.Y >= 0 && mouse.Y <= height;
         }
 
     }

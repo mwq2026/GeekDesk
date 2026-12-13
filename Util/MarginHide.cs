@@ -38,12 +38,17 @@ namespace GeekDesk.Util
 
         public static bool ON_HIDE = false;
 
-
         private static double showMarginWidth = 1;
 
         public static bool IS_HIDE = false;
 
         private static System.Windows.Forms.Timer timer = null;
+        private static HideType hiddenType;
+        private static double expandedLeft;
+        private static double expandedTop;
+        private static int animationVersion;
+        private static int waitHideVersion;
+        private const double hiddenEdgeHitWidth = 8;
 
         public static void ReadyHide(Window window)
         {
@@ -59,9 +64,9 @@ namespace GeekDesk.Util
         {
             double screenLeft = SystemParameters.VirtualScreenLeft;
             double screenTop = SystemParameters.VirtualScreenTop;
-            double screenWidth = SystemParameters.VirtualScreenWidth;
+            double screenRight = screenLeft + SystemParameters.VirtualScreenWidth;
 
-            double windowWidth = window.Width;
+            double windowWidth = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
 
             double windowTop = window.Top;
             double windowLeft = window.Left;
@@ -69,7 +74,7 @@ namespace GeekDesk.Util
             //窗体是否贴边
             return (windowLeft <= screenLeft
                 || windowTop <= screenTop
-                || windowLeft + windowWidth + Math.Abs(screenLeft) >= screenWidth);
+                || windowLeft + windowWidth >= screenRight);
         }
 
 
@@ -77,32 +82,44 @@ namespace GeekDesk.Util
         #region 窗体贴边隐藏功能
         private static void HideWindow(object o, EventArgs e)
         {
-            if (RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW 
+            if (window == null
+                || !window.IsLoaded
+                || RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW
                 || RunTimeStatus.LOCK_APP_PANEL) return;
+
+            // 正在执行常规关闭淡出动画时，不要抢先触发贴边隐藏
+            if (MainWindow.appData != null
+                && MainWindow.appData.AppConfig.AppAnimation
+                && MainWindow.appData.AppConfig.IsShow == false
+                && !IS_HIDE)
+            {
+                return;
+            }
 
             double screenLeft = SystemParameters.VirtualScreenLeft;
             double screenTop = SystemParameters.VirtualScreenTop;
-            double screenWidth = SystemParameters.VirtualScreenWidth;
+            double screenRight = screenLeft + SystemParameters.VirtualScreenWidth;
 
-            double windowHeight = window.Height;
-            double windowWidth = window.Width;
+            double windowHeight = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+            double windowWidth = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
 
             double windowTop = window.Top;
             double windowLeft = window.Left;
 
             //获取鼠标位置
-            System.Windows.Point p = MouseUtil.GetMousePosition();
-            double mouseX = p.X;
-            double mouseY = p.Y;
+            bool mouseInWindow = CommonCode.MouseInWindow(window);
 
             //鼠标不在窗口上
-            if ((mouseX < windowLeft || mouseX > windowLeft + windowWidth
-                || mouseY < windowTop || mouseY > windowTop + windowHeight) && !IS_HIDE && window.Visibility == Visibility.Visible)
+            if (!mouseInWindow && !IS_HIDE && window.Visibility == Visibility.Visible)
             {
+                expandedLeft = windowLeft;
+                expandedTop = windowTop;
+
                 //上方隐藏条件
                 if (windowTop <= screenTop)
                 {
                     IS_HIDE = true;
+                    hiddenType = HideType.TOP_HIDE;
                     //FadeAnimation(1, 0);
                     HideAnimation(windowTop, screenTop - windowHeight + showMarginWidth, Window.TopProperty, HideType.TOP_HIDE);
                     return;
@@ -111,51 +128,118 @@ namespace GeekDesk.Util
                 if (windowLeft <= screenLeft)
                 {
                     IS_HIDE = true;
+                    hiddenType = HideType.LEFT_HIDE;
                     //FadeAnimation(1, 0);
                     HideAnimation(windowLeft, screenLeft - windowWidth + showMarginWidth, Window.LeftProperty, HideType.LEFT_HIDE);
                     return;
                 }
                 //右侧隐藏条件
-                if (windowLeft + windowWidth + Math.Abs(screenLeft) >= screenWidth)
+                if (windowLeft + windowWidth >= screenRight)
                 {
                     IS_HIDE = true;
+                    hiddenType = HideType.RIGHT_HIDE;
                     //FadeAnimation(1, 0);
-                    HideAnimation(windowLeft, screenWidth - Math.Abs(screenLeft) - showMarginWidth, Window.LeftProperty, HideType.RIGHT_HIDE);
+                    HideAnimation(windowLeft, screenRight - showMarginWidth, Window.LeftProperty, HideType.RIGHT_HIDE);
                     return;
                 }
             }
-            else if (mouseX >= windowLeft && mouseX <= windowLeft + windowWidth
-              && mouseY >= windowTop && mouseY <= windowTop + windowHeight && IS_HIDE && window.Visibility != Visibility.Visible)
+            else if (IS_HIDE && IsMouseOverHiddenEdge())
             {
-                window.Show();
-                //上方显示
-                if (windowTop <= screenTop - showMarginWidth)
-                {
-                    IS_HIDE = false;
-                    HideAnimation(windowTop, screenTop, Window.TopProperty, HideType.TOP_SHOW);
-                    //FadeAnimation(0, 1);
-                    return;
-                }
-                //左侧显示
-                if (windowLeft <= screenLeft - showMarginWidth)
-                {
-                    IS_HIDE = false;
-                    HideAnimation(windowLeft, screenLeft, Window.LeftProperty, HideType.LEFT_SHOW);
-                    //FadeAnimation(0, 1);
-                    return;
-                }
-                //右侧显示
-                if (windowLeft + Math.Abs(screenLeft) == screenWidth - showMarginWidth)
-                {
-                    IS_HIDE = false;
-                    HideAnimation(windowLeft, screenWidth - Math.Abs(screenLeft) - windowWidth, Window.LeftProperty, HideType.RIGHT_SHOW);
-                    //FadeAnimation(0, 1);
-                    return;
-                }
+                RestoreFromMarginHide(true);
             }
 
         }
-        #endregion 
+        #endregion
+
+        private static bool IsMouseOverHiddenEdge()
+        {
+            if (!CommonCode.TryGetMousePositionInWindow(window, out System.Windows.Point mouse)) return false;
+
+            double width = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+            double height = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+            if (double.IsNaN(width) || double.IsNaN(height)) return false;
+
+            bool mouseInVerticalRange = mouse.Y >= -hiddenEdgeHitWidth
+                && mouse.Y <= height + hiddenEdgeHitWidth;
+            bool mouseInHorizontalRange = mouse.X >= -hiddenEdgeHitWidth
+                && mouse.X <= width + hiddenEdgeHitWidth;
+
+            switch (hiddenType)
+            {
+                case HideType.TOP_HIDE:
+                    return mouseInHorizontalRange
+                        && mouse.Y >= height - showMarginWidth - hiddenEdgeHitWidth
+                        && mouse.Y <= height + hiddenEdgeHitWidth;
+                case HideType.LEFT_HIDE:
+                    return mouseInVerticalRange
+                        && mouse.X >= width - showMarginWidth - hiddenEdgeHitWidth
+                        && mouse.X <= width + hiddenEdgeHitWidth;
+                case HideType.RIGHT_HIDE:
+                    return mouseInVerticalRange
+                        && mouse.X >= -hiddenEdgeHitWidth
+                        && mouse.X <= hiddenEdgeHitWidth;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool RestoreFromMarginHide(bool animate)
+        {
+            if (!IS_HIDE || window == null) return false;
+
+            IS_HIDE = false;
+            Interlocked.Increment(ref animationVersion);
+
+            if (MainWindow.appData != null)
+            {
+                if (MainWindow.appData.AppConfig.AppAnimation)
+                {
+                    MainWindow.appData.AppConfig.IsShow = true;
+                }
+                else
+                {
+                    MainWindow.appData.AppConfig.IsShow = null;
+                    if (window.Opacity < 1)
+                    {
+                        window.Opacity = 1;
+                    }
+                }
+            }
+            else if (window.Opacity < 1)
+            {
+                window.Opacity = 1;
+            }
+
+            if (!animate)
+            {
+                window.Left = expandedLeft;
+                window.Top = expandedTop;
+                window.Show();
+                window.Visibility = Visibility.Visible;
+                return true;
+            }
+
+            MainWindow.SuppressLostFocusHide();
+            RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW = true;
+            WaitHide(500);
+            window.Show();
+            window.Visibility = Visibility.Visible;
+            WindowUtil.BringToFront(window);
+
+            switch (hiddenType)
+            {
+                case HideType.TOP_HIDE:
+                    HideAnimation(window.Top, expandedTop, Window.TopProperty, HideType.TOP_SHOW);
+                    break;
+                case HideType.LEFT_HIDE:
+                    HideAnimation(window.Left, expandedLeft, Window.LeftProperty, HideType.LEFT_SHOW);
+                    break;
+                case HideType.RIGHT_HIDE:
+                    HideAnimation(window.Left, expandedLeft, Window.LeftProperty, HideType.RIGHT_SHOW);
+                    break;
+            }
+            return true;
+        }
 
 
         public static void StartHide()
@@ -177,126 +261,64 @@ namespace GeekDesk.Util
             timer.Stop();
             timer.Dispose();
             timer = null;
-            //功能关闭 如果界面是隐藏状态  那么要显示界面 ↓
-            if (IS_HIDE)
-            {
-                double screenLeft = SystemParameters.VirtualScreenLeft;
-                double screenTop = SystemParameters.VirtualScreenTop;
-                double screenWidth = SystemParameters.VirtualScreenWidth;
-
-                double windowWidth = window.Width;
-
-                double windowTop = window.Top;
-                double windowLeft = window.Left;
-
-                window.Visibility = Visibility.Visible;
-                //左侧显示
-                if (windowLeft <= screenLeft - showMarginWidth)
-                {
-                    IS_HIDE = false;
-                    //FadeAnimation(0, 1);
-                    HideAnimation(windowLeft, screenLeft, Window.LeftProperty, HideType.LEFT_SHOW);
-                    return;
-                }
-
-                //上方显示
-                if (windowTop <= screenTop - showMarginWidth)
-                {
-                    IS_HIDE = false;
-                    //FadeAnimation(0, 1);
-                    HideAnimation(windowTop, screenTop, Window.TopProperty, HideType.TOP_SHOW);
-                    return;
-                }
-
-                //右侧显示
-                if (windowLeft + Math.Abs(screenLeft) == screenWidth - showMarginWidth)
-                {
-                    IS_HIDE = false;
-                    //FadeAnimation(0, 1);
-                    HideAnimation(windowLeft, screenWidth - Math.Abs(screenLeft) - windowWidth, Window.LeftProperty, HideType.RIGHT_SHOW);
-                    return;
-                }
-            }
+            //功能关闭 如果界面是隐藏状态  那么要显示界面
+            RestoreFromMarginHide(false);
         }
 
 
         private static void HideAnimation(double from, double to, DependencyProperty property, HideType hideType)
         {
-
-            new Thread(() =>
+            int version = Interlocked.Increment(ref animationVersion);
+            Thread animationThread = new Thread(() =>
             {
                 App.Current.Dispatcher.Invoke(() =>
                 {
-
-                    switch (hideType)
-                    {
-                        case HideType.LEFT_SHOW:
-                            to -= 20;
-                            break;
-                        case HideType.RIGHT_SHOW:
-                            to += 20;
-                            break;
-                        case HideType.TOP_SHOW:
-                            to -= 20;
-                            break;
-                    }
-
-                    double abs = Math.Abs(Math.Abs(to) - Math.Abs(from));
+                    if (version != Volatile.Read(ref animationVersion)) return;
 
                     if (hideType <= HideType.RIGHT_SHOW)
                     {
-                        animalTime = showTime;                        
-                    } else
+                        animalTime = showTime;
+                    }
+                    else
                     {
                         animalTime = hideTime;
                     }
-                    double subLen = abs / animalTime;
+
+                    double step = (to - from) / animalTime;
+                    bool moveVertical = hideType == HideType.TOP_HIDE || hideType == HideType.TOP_SHOW;
                     int count = 0;
                     while (count < animalTime)
                     {
-                        switch (hideType)
+                        if (version != Volatile.Read(ref animationVersion)) return;
+
+                        if (moveVertical)
                         {
-                            case HideType.LEFT_HIDE:
-                                window.Left -= subLen;
-                                break;
-                            case HideType.LEFT_SHOW:
-                                window.Left += subLen;
-                                break;
-                            case HideType.RIGHT_HIDE:
-                                window.Left += subLen;
-                                break;
-                            case HideType.RIGHT_SHOW:
-                                window.Left -= subLen;
-                                break;
-                            case HideType.TOP_HIDE:
-                                window.Top -= subLen;
-                                break;
-                            case HideType.TOP_SHOW:
-                                window.Top += subLen;
-                                break;
+                            window.Top += step;
+                        }
+                        else
+                        {
+                            window.Left += step;
                         }
                         count++;
                         Thread.Sleep(1);
                     }
 
-                    switch (hideType)
+                    if (moveVertical)
                     {
-                        case HideType.TOP_HIDE:
-                            window.Top = to;
-                            break;
-                        case HideType.TOP_SHOW:
-                            window.Top = to;
-                            break;
-                        default:
+                        window.Top = to;
+                    }
+                    else
+                    {
                         window.Left = to;
-                        break;
                     }
                     if (hideType > HideType.RIGHT_SHOW)
                     {
                         window.Visibility = Visibility.Collapsed;
                     }
                 });
-            }).Start();
+            });
+            animationThread.IsBackground = true;
+            animationThread.Start();
             
             
         }
@@ -336,11 +358,15 @@ namespace GeekDesk.Util
 
         public static void WaitHide(int waitTime)
         {
+            int version = Interlocked.Increment(ref waitHideVersion);
             System.Threading.Thread t = new System.Threading.Thread(() =>
             {
                 System.Threading.Thread.Sleep(waitTime);
-                //修改状态为false 继续执行贴边隐藏
-                RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW = false;
+                if (version == Volatile.Read(ref waitHideVersion))
+                {
+                    //修改状态为false 继续执行贴边隐藏
+                    RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW = false;
+                }
             });
             t.IsBackground = true;
             t.Start();

@@ -136,16 +136,20 @@ namespace GeekDesk.Util
         {
             try
             {
-                var g = Graphics.FromHwnd(IntPtr.Zero);
-                IntPtr desktop = g.GetHdc();
-                var physicalScreenHeight = GetDeviceCaps(desktop, (int)DESKTOPVERTRES);
-
-                var screenScalingFactor =
-                    (double)physicalScreenHeight / SystemParameters.PrimaryScreenHeight;
-                //SystemParameters.PrimaryScreenHeight;
-
-                return screenScalingFactor;
-            } catch (Exception e)
+                using (var g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    IntPtr desktop = g.GetHdc();
+                    try
+                    {
+                        var physicalScreenHeight = GetDeviceCaps(desktop, (int)DESKTOPVERTRES);
+                        return (double)physicalScreenHeight / SystemParameters.PrimaryScreenHeight;
+                    }
+                    finally
+                    {
+                        g.ReleaseHdc(desktop);
+                    }
+                }
+            } catch (Exception)
             {
                 return 1;
             }

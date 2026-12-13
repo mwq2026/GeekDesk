@@ -143,24 +143,29 @@ namespace GeekDesk.Util
         {
             try
             {
-                foreach (FileSystemWatcher watcher in linkMenuMap.Keys)
+                List<FileSystemWatcher> toRemove = new List<FileSystemWatcher>();
+                foreach (KeyValuePair<FileSystemWatcher, MenuInfo> pair in linkMenuMap)
                 {
-                    if (linkMenuMap[watcher] == menuInfo)
+                    if (pair.Value == menuInfo)
                     {
-                        //释放资源
-                        watcher.Changed -= LinkIcon_Changed;
-                        watcher.Created -= LinkIcon_Created;
-                        watcher.Deleted -= LinkIcon_Deleted;
-                        watcher.Renamed -= LinkIcon_Renamed;
-                        watcher.EnableRaisingEvents = false;
-                        watcher.Dispose();
-                        linkMenuMap.Remove(watcher);
+                        toRemove.Add(pair.Key);
                     }
                 }
+                foreach (FileSystemWatcher watcher in toRemove)
+                {
+                    //释放资源
+                    watcher.Changed -= LinkIcon_Changed;
+                    watcher.Created -= LinkIcon_Created;
+                    watcher.Deleted -= LinkIcon_Deleted;
+                    watcher.Renamed -= LinkIcon_Renamed;
+                    watcher.EnableRaisingEvents = false;
+                    watcher.Dispose();
+                    linkMenuMap.Remove(watcher);
+                }
             }
-            catch (Exception e)
+            catch (Exception ex)
             {
-                //nothing
+                LogUtil.WriteErrorLog(ex, "移除菜单监听失败!");
             }
         }
 

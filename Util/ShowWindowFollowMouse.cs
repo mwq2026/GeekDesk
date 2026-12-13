@@ -86,7 +86,7 @@ namespace GeekDesk.Util
         /// <summary>
         /// 设备像素到 WPF DIP 的系数（physical * scale = DIP）。
         /// </summary>
-        private static void GetDipScale(Window window, out double scaleX, out double scaleY)
+        public static void GetDipScale(Window window, out double scaleX, out double scaleY)
         {
             scaleX = 0;
             scaleY = 0;
@@ -296,6 +296,67 @@ namespace GeekDesk.Util
             //{
             //    window.Top = p.Y - afterHeight;
             //}
+        }
+
+        /// <summary>
+        /// 当关闭“显示时追随鼠标位置”时，校验窗口是否仍在可用屏幕内；
+        /// 若完全落在所有屏幕之外（如副屏断开或异常坐标），则拉回当前屏幕工作区。
+        /// </summary>
+        public static void EnsureVisibleOnScreen(Window window)
+        {
+            if (window == null) return;
+
+            double width = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+            double height = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+            if (double.IsNaN(width) || width <= 0) width = window.MinWidth > 0 ? window.MinWidth : 600;
+            if (double.IsNaN(height) || height <= 0) height = window.MinHeight > 0 ? window.MinHeight : 400;
+
+            if (double.IsNaN(window.Left) || double.IsNaN(window.Top)
+                || double.IsInfinity(window.Left) || double.IsInfinity(window.Top))
+            {
+                Show(window, MousePosition.CENTER, 0, 0);
+                return;
+            }
+
+            GetDipScale(window, out double scaleX, out double scaleY);
+            double shadow = Constants.SHADOW_WIDTH;
+            double contentLeft = window.Left + shadow;
+            double contentTop = window.Top + shadow;
+            double contentRight = window.Left + width - shadow;
+            double contentBottom = window.Top + height - shadow;
+            if (contentRight <= contentLeft)
+            {
+                contentLeft = window.Left;
+                contentRight = window.Left + width;
+            }
+            if (contentBottom <= contentTop)
+            {
+                contentTop = window.Top;
+                contentBottom = window.Top + height;
+            }
+
+            bool intersectsAnyScreen = false;
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                System.Drawing.Rectangle area = screen.WorkingArea;
+                double sLeft = area.Left * scaleX;
+                double sTop = area.Top * scaleY;
+                double sRight = area.Right * scaleX;
+                double sBottom = area.Bottom * scaleY;
+
+                double overlapW = Math.Min(contentRight, sRight) - Math.Max(contentLeft, sLeft);
+                double overlapH = Math.Min(contentBottom, sBottom) - Math.Max(contentTop, sTop);
+                if (overlapW >= 40 && overlapH >= 40)
+                {
+                    intersectsAnyScreen = true;
+                    break;
+                }
+            }
+
+            if (!intersectsAnyScreen)
+            {
+                Show(window, MousePosition.CENTER, 0, 0);
+            }
         }
 
     }

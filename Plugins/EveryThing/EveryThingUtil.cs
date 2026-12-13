@@ -72,9 +72,9 @@ namespace GeekDesk.Plugins.EveryThing
                             exeProcess.CloseMainWindow();
                         }
                     }
-                } catch (Exception e)
+                } catch (Exception ex)
                 {
-
+                    LogUtil.WriteErrorLog(ex, "启用Everything服务失败!");
                 }
                 
             }).Start();
@@ -148,7 +148,7 @@ namespace GeekDesk.Plugins.EveryThing
                     EveryThing32.Everything_Exit();
                 }
             }
-            catch (Exception e) { }
+            catch (Exception) { }
             try
             {
                 if (GetService("Everything") != null)
@@ -163,7 +163,10 @@ namespace GeekDesk.Plugins.EveryThing
                     }
                 }
             }
-            catch (Exception e) { }
+            catch (Exception ex)
+            {
+                LogUtil.WriteErrorLog(ex, "关闭Everything服务失败!");
+            }
         }
 
 

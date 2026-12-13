@@ -635,21 +635,22 @@ namespace GeekDesk
             // 先挡住随后到来的 Deactivated，否则托盘点击会把刚打开的面板立刻关掉
             SuppressLostFocusHide();
 
-            if (MarginHide.ON_HIDE)
-            {
-                //修改贴边隐藏状态为未隐藏
-                MarginHide.IS_HIDE = false;
-                if (!CommonCode.MouseInWindow(mainWindow))
-                {
-                    RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW = true;
-                    MarginHide.WaitHide(3000);
-                }
-            }
+            bool restoredFromMargin = MarginHide.RestoreFromMarginHide(false);
 
             if (appData.AppConfig.FollowMouse)
             {
                 ShowWindowFollowMouse.Show(mainWindow, MousePosition.CENTER, 0, 0);
                 //ShowWindowFollowMouse.FollowMouse(mainWindow);
+            }
+            else
+            {
+                ShowWindowFollowMouse.EnsureVisibleOnScreen(mainWindow);
+            }
+
+            if (MarginHide.ON_HIDE && (restoredFromMargin || !CommonCode.MouseInWindow(mainWindow)))
+            {
+                RunTimeStatus.MARGIN_HIDE_AND_OTHER_SHOW = true;
+                MarginHide.WaitHide(3000);
             }
 
             WindowUtil.BringToFront(mainWindow);
@@ -703,6 +704,11 @@ namespace GeekDesk
 
         private static void HideAppVis()
         {
+            // 若在淡出动画完成前面板已被重新唤醒，禁止旧动画回调再将其折叠
+            if (appData.AppConfig.AppAnimation && appData.AppConfig.IsShow == true)
+            {
+                return;
+            }
             //关闭锁定
             RunTimeStatus.LOCK_APP_PANEL = false;
             if (RunTimeStatus.SEARCH_BOX_SHOW)
@@ -805,6 +811,7 @@ namespace GeekDesk
         private static bool IsPanelOpen()
         {
             if (mainWindow == null) return false;
+            if (mainWindow.WindowState == WindowState.Minimized) return false;
             if (mainWindow.Visibility != Visibility.Visible) return false;
             if (mainWindow.Opacity <= 0) return false;
             if (MarginHide.IS_HIDE) return false;
@@ -1073,14 +1080,14 @@ namespace GeekDesk
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        [Obsolete]
         private void BakDataFile(object sender, RoutedEventArgs e)
         {
             Thread t = new Thread(() =>
             {
                 CommonCode.BakAppData();
             });
-            t.ApartmentState = ApartmentState.STA;
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
             t.Start();
         }
 

@@ -184,7 +184,10 @@ namespace GeekDesk.Control.UserControls.Config
                     }
                 }
             }
-            catch (Exception ex) { }
+            catch (Exception ex)
+            {
+                LogUtil.WriteErrorLog(ex, "启动显秒插件失败!");
+            }
         }
 
         /// <summary>

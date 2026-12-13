@@ -13,6 +13,7 @@ namespace GeekDesk.Util
 {
     public class WindowsThumbnailProvider
     {
+#pragma warning disable 0649 // Interop struct fields populated by native P/Invoke / COM
         private struct RECT
         {
             public int Left;
@@ -100,6 +101,7 @@ namespace GeekDesk.Util
             public int Unused2;
             public RECT rcImage;
         }
+#pragma warning restore 0649
 
         #region Private ImageList COM Interop (XP)
         [ComImportAttribute()]
